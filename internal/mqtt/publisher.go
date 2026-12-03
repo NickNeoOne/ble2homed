@@ -558,7 +558,7 @@ func (p *Publisher) hasUsefulDeviceData(device *types.Device) bool {
 		}
 
 		switch key {
-		case "temp", "humidity", "battery", "pressure", "illuminance":
+		case "temp", "humidity", "battery", "pressure", "illuminance", "weight":
 			if val.Value != nil {
 				return true
 			}

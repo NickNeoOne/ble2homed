@@ -349,7 +349,7 @@ func (d *Device) GetExposeList() []DeviceExpose {
 	defer d.Mu.RUnlock()
 
 	// Keep common sensor fields first, then append other parsed BTHome attributes.
-	exposeOrder := []string{"temp", "humidity", "battery", "voltage", "pressure", "illuminance"}
+	exposeOrder := []string{"temp", "humidity", "battery", "voltage", "pressure", "illuminance", "weight"}
 	exposes := make([]DeviceExpose, 0, 2+len(d.ParsedValues))
 
 	// RSSI всегда первый
@@ -419,6 +419,12 @@ func (d *Device) GetExposeList() []DeviceExpose {
 			if val.Unit == "" {
 				expose.Unit = "lx"
 			}
+		case "weight":
+			expose.Name = "Weight"
+			if val.Unit == "" {
+				expose.Unit = "kg"
+			}
+			expose.Min = floatPtr(0)
 		}
 		if expose.Unit == "" {
 			expose.Unit = UnitForProperty(expose.Property)

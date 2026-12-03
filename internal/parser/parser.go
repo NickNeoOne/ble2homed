@@ -120,6 +120,13 @@ func ParseBLEDataWithBindKey(adv types.Advertisement, cfg *types.BLEConfig, bind
 			}
 		}
 
+		// Весы: Weight Scale (0x181D), Xiaomi Mi Scale и совместимые
+		if strings.Contains(uuid, "181D") {
+			for k, v := range parseWeightScale(sd.Data, now) {
+				result[k] = v
+			}
+		}
+
 		// Известные сервисы
 		switch {
 		case strings.Contains(uuid, ServiceTemperature):
