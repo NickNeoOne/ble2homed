@@ -141,11 +141,23 @@ func (p *XiaomiParser) parse(data []byte, now time.Time) map[string]types.Parsed
 			return result
 		}
 
-		decrypted, err := p.decryptPayload(data, frameCounter, productID, macAddress, payload, version)
+		// In legacy encrypted MiBeacon frames, the event type and length remain
+		// cleartext; only the event data is encrypted.
+		if len(payload) < 3 {
+			return result
+		}
+		objType := binary.LittleEndian.Uint16(payload[:2])
+		objLength := int(payload[2])
+		if len(payload) < 3+objLength {
+			return result
+		}
+
+		decrypted, err := p.decryptPayload(data, frameCounter, productID, macAddress, payload[3:3+objLength], version)
 		if err != nil {
 			return result
 		}
-		payload = decrypted
+		p.parseObject(objType, decrypted, now, result)
+		return result
 	}
 
 	for i := 0; i+3 <= len(payload); {

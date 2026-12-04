@@ -36,8 +36,8 @@ func parseWeightScale(data []byte, now time.Time) map[string]types.ParsedValue {
 		kilograms = float64(raw) * 0.005
 	}
 
-	// 0 — весы без нагрузки / сход с весов, такое значение не публикуем.
-	if kilograms < 1 {
+	// Нулевое значение означает, что весы не измеряют нагрузку.
+	if raw == 0 {
 		return result
 	}
 
