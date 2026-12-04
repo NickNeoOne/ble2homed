@@ -26,15 +26,16 @@ const (
 
 // Xiaomi event types
 const (
-	XiaomiEventTempHumidity   = 0x100d // 4109 - Temperature and humidity combined
-	XiaomiEventTemperature    = 0x1004 // 4100 - Temperature
-	XiaomiEventHumidity       = 0x1006 // 4102 - Humidity
-	XiaomiEventBattery        = 0x100a // 4106 - Battery
-	XiaomiEventIlluminance    = 0x1007 // 4103 - Illuminance
-	XiaomiEventMoisture       = 0x1008 // 4104 - Moisture
-	XiaomiEventFertility      = 0x1009 // 4105 - Fertility
-	XiaomiEventButton         = 0x1001 // Button event
+	XiaomiEventTempHumidity    = 0x100d // 4109 - Temperature and humidity combined
+	XiaomiEventTemperature     = 0x1004 // 4100 - Temperature
+	XiaomiEventHumidity        = 0x1006 // 4102 - Humidity
+	XiaomiEventBattery         = 0x100a // 4106 - Battery
+	XiaomiEventIlluminance     = 0x1007 // 4103 - Illuminance
+	XiaomiEventMoisture        = 0x1008 // 4104 - Moisture
+	XiaomiEventFertility       = 0x1009 // 4105 - Fertility
+	XiaomiEventButton          = 0x1001 // Button event
 	XiaomiEventMovingWithLight = 0x000f // Moving with light
+	XiaomiEventBodyTemperature = 0x000a // Body temperature, 0.01 °C (MMC-W505)
 )
 
 // Frame control flags
@@ -123,50 +124,47 @@ func (p *XiaomiParser) parse(data []byte, now time.Time) map[string]types.Parsed
 	
 	// Check if data is encrypted
 	isEncrypted := frameControl & XiaomiFrameCtrlIsEncrypted != 0
-	
+
 	// Check if has event
 	hasEvent := frameControl & XiaomiFrameCtrlHasEvent != 0
 	if !hasEvent {
 		return result
 	}
-	
-	// Parse event type (2 bytes, little endian)
-	if len(data) < offset+2 {
-		return result
-	}
-	eventType := binary.LittleEndian.Uint16(data[offset : offset+2])
-	offset += 2
-	
-	// Parse event length (1 byte)
-	if len(data) < offset+1 {
-		return result
-	}
-	eventLength := data[offset]
-	offset += 1
-	
-	// Check if we have enough data for the event
-	if len(data) < offset+int(eventLength) {
-		return result
-	}
-	
-	eventData := data[offset : offset+int(eventLength)]
-	
+
+	// Payload — последовательность объектов [тип u16][длина u8][данные].
+	payload := data[offset:]
+
 	// Decrypt if needed
 	if isEncrypted {
 		if p.BindKey == "" {
 			// Cannot decrypt without bindkey
 			return result
 		}
-		
-		decrypted, err := p.decryptPayload(data, frameCounter, productID, macAddress, eventData, version)
+
+		decrypted, err := p.decryptPayload(data, frameCounter, productID, macAddress, payload, version)
 		if err != nil {
 			return result
 		}
-		eventData = decrypted
+		payload = decrypted
 	}
-	
-	// Parse event data based on event type
-	switch eventType {
+
+	for i := 0; i+3 <= len(payload); {
+		objType := binary.LittleEndian.Uint16(payload[i : i+2])
+		objLength := int(payload[i+2])
+		if i+3+objLength > len(payload) {
+			// Объект обрезан (иногда в конце пакета остаётся лишний байт) — прекращаем разбор.
+			break
+		}
+		p.parseObject(objType, payload[i+3:i+3+objLength], now, result)
+		i += 3 + objLength
+	}
+
+	return result
+}
+
+// parseObject раскладывает один объект MiBeacon в result.
+func (p *XiaomiParser) parseObject(objType uint16, eventData []byte, now time.Time, result map[string]types.ParsedValue) {
+	switch objType {
 	case XiaomiEventTempHumidity:
 		if len(eventData) >= 4 {
 			temp := float64(int16(binary.LittleEndian.Uint16(eventData[0:2]))) / 10.0
@@ -189,9 +187,16 @@ func (p *XiaomiParser) parse(data []byte, now time.Time) map[string]types.Parsed
 			battery := int(eventData[0])
 			result["battery"] = types.ParsedValue{Value: battery, Unit: "%", Type: "battery", Source: "Xiaomi LYWSD02", Timestamp: now}
 		}
+	case XiaomiEventBodyTemperature:
+		// 0x000A — температура тела, сотые доли °C (MMC-W505 и подобные).
+		if len(eventData) >= 2 {
+			temp := float64(int16(binary.LittleEndian.Uint16(eventData[0:2]))) / 100.0
+			// 0.00 °C — «покой», значение не публикуем.
+			if temp != 0 {
+				result["temp"] = types.ParsedValue{Value: temp, Unit: "°C", Type: "temp", Source: "Xiaomi body thermometer", Timestamp: now}
+			}
+		}
 	}
-	
-	return result
 }
 
 // decryptPayload decrypts the encrypted Xiaomi payload
@@ -284,6 +289,7 @@ func XiaomiProductName(productID uint16) string {
 		0x03dd: "MUE4094RT",
 		0x07f6: "MJYD02YLA",
 		0x0387: "MHOC401",
+		0x0391: "MMC-W505",
 	}
 	
 	if name, ok := names[productID]; ok {
